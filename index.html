@@ -136,28 +136,71 @@ function render(){
 build();
 render();
 
-const PRICES_URL="https://raw.githubusercontent.com/ywdivergent-gif/portfolio-tracker/data/prices.json";
+const QUOTE_URL="https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols="+SYMS.join("%7C")+"&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=0&output=json";
+const BACKUP_URL="https://raw.githubusercontent.com/ywdivergent-gif/portfolio-tracker/data/prices.json";
+const PREV_KEY="portfolio-prev-v1";
 const chip=$("feed-chip"),btn=$("refresh-btn");
+const num=v=>Number(String(v==null?"":v).replace(/[$,]/g,""));
+const day=t=>String(t||"").slice(0,10);
+function readPrev(){try{return JSON.parse(localStorage.getItem(PREV_KEY)||"{}")||{};}catch(e){return {};}}
+function writePrev(o){try{localStorage.setItem(PREV_KEY,JSON.stringify(o));}catch(e){}}
+
+async function loadLive(){
+  const res=await fetch(QUOTE_URL+"&t="+Date.now(),{cache:"no-store"});
+  if(!res.ok) throw new Error(res.status);
+  let list=(await res.json()).FormattedQuoteResult.FormattedQuote;
+  if(!Array.isArray(list)) list=[list];
+  const kept=readPrev();
+  let open=false,latest="",got=0;
+  SYMS.forEach(s=>{
+    const q=list.find(x=>x.symbol===s); if(!q) return;
+    const last=num(q.last),close=num(q.previous_day_closing);
+    if(!(last>0)||!(close>0)) return;
+    if(q.curmktstatus==="REG_MKT"){
+      /* Market open: live price against the previous session's close. */
+      open=true;
+      state[s].last=last; state[s].prev=close;
+      kept[s]={date:day(q.last_time),prev:close};
+    }else{
+      /* Market closed: the feed's previous close is the latest official close.
+         Day P/L needs the close before it, which is only known if it was saved during that session. */
+      state[s].last=close;
+      state[s].prev=kept[s]&&kept[s].date===day(q.last_time)?kept[s].prev:null;
+    }
+    if(String(q.last_time)>latest) latest=String(q.last_time);
+    got++;
+  });
+  if(!got) throw new Error("no quotes");
+  writePrev(kept);
+  const t=new Date(latest);
+  const when=isNaN(t)?"":t.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  chip.textContent=open?"Live prices, "+when:"Market closed. Last close "+when;
+}
+async function loadBackup(){
+  const res=await fetch(BACKUP_URL+"?t="+Date.now(),{cache:"no-store"});
+  if(!res.ok) throw new Error(res.status);
+  const d=await res.json();
+  SYMS.forEach(s=>{
+    const q=d[s]; if(!q||typeof q!=="object") return;
+    const l=Number(q.last),pv=Number(q.prev);
+    state[s].last=isFinite(l)&&l>0?l:null;
+    state[s].prev=isFinite(pv)&&pv>0?pv:null;
+  });
+  const t=new Date(d.updatedAt);
+  chip.textContent="Live feed unreachable. Showing saved prices"+(isNaN(t)?"":" from "+t.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}));
+}
 async function loadPrices(){
-  try{
-    const res=await fetch(PRICES_URL+"?t="+Date.now(),{cache:"no-store"});
-    if(!res.ok) throw new Error(res.status);
-    const d=await res.json();
-    SYMS.forEach(s=>{
-      const q=d[s]; if(!q||typeof q!=="object") return;
-      const l=Number(q.last),pv=Number(q.prev);
-      state[s].last=isFinite(l)&&l>0?l:null;
-      state[s].prev=isFinite(pv)&&pv>0?pv:null;
-    });
-    const t=new Date(d.updatedAt);
-    chip.textContent=isNaN(t)?"Prices loaded":"Prices as of "+t.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
-    render();
-  }catch(e){chip.textContent="Could not load prices. Tap Refresh to try again.";}
+  try{await loadLive();}
+  catch(e){
+    try{await loadBackup();}
+    catch(e2){chip.textContent="Could not load prices. Tap Refresh to try again.";}
+  }
+  render();
 }
 btn.hidden=false;
-btn.addEventListener("click",async()=>{btn.disabled=true;await loadPrices();btn.disabled=false;});
+btn.addEventListener("click",async()=>{btn.disabled=true;btn.textContent="Refreshing";await loadPrices();btn.disabled=false;btn.textContent="Refresh";});
 loadPrices();
-setInterval(()=>{if(!document.hidden) loadPrices();},60000);
+setInterval(()=>{if(!document.hidden) loadPrices();},30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden) loadPrices();});
 </script>
 </body>
