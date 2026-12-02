@@ -1,0 +1,28 @@
+name: Update prices
+on:
+  schedule:
+    - cron: "*/5 13-21 * * 1-5"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: prices
+  cancel-in-progress: true
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/fetch-prices.mjs
+      - name: Publish prices.json to the data branch
+        run: |
+          cd out
+          git init -q -b data
+          git config user.name "price-bot"
+          git config user.email "price-bot@users.noreply.github.com"
+          git add prices.json
+          git commit -q -m "Update prices"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
