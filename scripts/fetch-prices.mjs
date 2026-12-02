@@ -1,45 +1,48 @@
-// Fetches delayed quotes for the five tickers and writes out/prices.json.
-// Source: Yahoo Finance chart endpoint (free, no key, unofficial).
+// Fetches quotes for the five tickers and writes out/prices.json.
+// Source: CNBC quote service (free, no key).
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const SYMS = ["QQQ", "ANT", "NVDA", "META", "GOOGL"];
 const PREV_URL = "https://raw.githubusercontent.com/ywdivergent-gif/portfolio-tracker/data/prices.json";
-const UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+const QUOTE_URL = "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=" +
+  SYMS.join("%7C") + "&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=0&output=json";
+// Closes from Nov 30, 2026, used only until the first regular-hours update replaces them.
+const SEED_PREV = { QQQ: 658.15, ANT: 106.45, NVDA: 152.55, META: 633.47, GOOGL: 295.16 };
+const num = (v) => Number(String(v ?? "").replace(/[$,]/g, ""));
 
-async function quote(sym) {
-  for (const host of ["query1", "query2"]) {
-    try {
-      const res = await fetch(`https://${host}.finance.yahoo.com/v8/finance/chart/${sym}?interval=1d&range=1d`, { headers: { "User-Agent": UA } });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const meta = (await res.json()).chart.result[0].meta;
-      const last = Number(meta.regularMarketPrice);
-      const prev = Number(meta.chartPreviousClose ?? meta.previousClose);
-      if (!(last > 0) || !(prev > 0)) throw new Error("missing price fields");
-      return { last, prev, asOf: new Date(meta.regularMarketTime * 1000).toISOString() };
-    } catch (e) {
-      console.error(`${sym} via ${host}: ${e.message}`);
-    }
-  }
-  return null;
-}
-
-let previous = {};
+let stored = {};
 try {
   const res = await fetch(PREV_URL + "?t=" + Date.now());
-  if (res.ok) previous = await res.json();
+  if (res.ok) stored = await res.json();
 } catch {}
 
-const out = { updatedAt: new Date().toISOString(), source: "Yahoo Finance (delayed)" };
+const res = await fetch(QUOTE_URL, { headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" } });
+if (!res.ok) { console.error(`Quote request failed: HTTP ${res.status}`); process.exit(1); }
+let quotes = (await res.json())?.FormattedQuoteResult?.FormattedQuote ?? [];
+if (!Array.isArray(quotes)) quotes = [quotes];
+
+const out = { updatedAt: new Date().toISOString(), source: "CNBC" };
 let fresh = 0;
 for (const s of SYMS) {
-  const q = await quote(s);
-  if (q) { out[s] = q; fresh++; }
-  else if (previous[s]) out[s] = previous[s];
+  const q = quotes.find((x) => x.symbol === s);
+  const last = num(q?.last), close = num(q?.previous_day_closing);
+  const keptPrev = num(stored[s]?.prev) > 0 ? num(stored[s].prev) : SEED_PREV[s];
+  if (!q || !(last > 0) || !(close > 0)) {
+    if (stored[s]) out[s] = stored[s];
+    console.error(`${s}: no usable quote`);
+    continue;
+  }
+  if (q.curmktstatus === "REG_MKT") {
+    // Market open: live price against the previous session's close.
+    out[s] = { last, prev: close, asOf: q.last_time };
+  } else {
+    // Market closed: the feed's "previous close" is the latest official close.
+    // Keep the close before it so the day's P/L still shows the last session.
+    out[s] = { last: close, prev: keptPrev, asOf: q.last_time, closed: true };
+  }
+  fresh++;
 }
-if (fresh === 0) {
-  console.error("No quotes fetched; leaving existing prices in place.");
-  process.exit(1);
-}
+if (fresh === 0) { console.error("No quotes fetched; leaving existing prices in place."); process.exit(1); }
 mkdirSync("out", { recursive: true });
 writeFileSync("out/prices.json", JSON.stringify(out, null, 1));
 console.log(JSON.stringify(out));
