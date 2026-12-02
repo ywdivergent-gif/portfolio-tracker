@@ -70,25 +70,19 @@ input{font:inherit;font-size:16px;color:var(--ink);background:var(--band);border
     <div class="r head"><div>Symbol</div><div>Price</div><div>Day P/L</div><div>Open P/L</div></div>
   </section>
 
-  <section class="table" id="edit" aria-label="Edit holdings" hidden>
-    <div class="er head"><div>Symbol</div><div>Shares</div><div>Avg price</div></div>
-  </section>
-
   <div class="bar">
     <span class="stamp" id="feed-chip">Loading prices</span>
     <div class="btns">
-      <button type="button" id="refresh-btn" hidden>Refresh</button>
-      <button type="button" class="solid" id="edit-btn" aria-expanded="false" aria-controls="edit">Edit holdings</button>
+      <button type="button" class="solid" id="refresh-btn" hidden>Refresh</button>
     </div>
   </div>
 </main>
 
 <script>
-const SYMS=["QQQ","ANT","NVDA","META","GOOGL"];
-const FIELDS=["sh","avg"];
-const LS_KEY="portfolio-pl-v1";
+const SYMS=["QQQ","ANT","NVDA","META"];
+const HOLDINGS={QQQ:{sh:30.344,avg:659.1079},ANT:{sh:9.8837,avg:101.1757},NVDA:{sh:66.1469,avg:151.1787},META:{sh:6.3227,avg:632.6316}};
 let state={};
-SYMS.forEach(s=>state[s]={sh:null,avg:null,last:null,prev:null});
+SYMS.forEach(s=>state[s]={sh:HOLDINGS[s].sh,avg:HOLDINGS[s].avg,last:null,prev:null});
 
 const $=id=>document.getElementById(id);
 const ok=v=>typeof v==="number"&&isFinite(v);
@@ -112,32 +106,12 @@ function build(){
   SYMS.forEach(s=>{
     const row=document.createElement("div"); row.className="r";
     row.innerHTML=
-      '<div><div class="sym">'+s+'</div><div class="sub" id="'+s+'-pos">No shares yet</div></div>'+
+      '<div><div class="sym">'+s+'</div><div class="sub" id="'+s+'-pos"></div></div>'+
       '<div><div class="main" id="'+s+'-last">—</div><div class="sub" id="'+s+'-chg"></div></div>'+
       '<div><div class="main" id="'+s+'-day">—</div></div>'+
       '<div><div class="main" id="'+s+'-open">—</div><div class="sub" id="'+s+'-openpct"></div></div>';
     $("view").appendChild(row);
-    const er=document.createElement("div"); er.className="er";
-    er.innerHTML='<div class="sym">'+s+'</div>'+
-      '<input id="'+s+'-in-sh" type="number" inputmode="decimal" min="0" step="any" placeholder="0" aria-label="'+s+' shares">'+
-      '<input id="'+s+'-in-avg" type="number" inputmode="decimal" min="0" step="any" placeholder="0.00" aria-label="'+s+' average price">';
-    $("edit").appendChild(er);
-    FIELDS.forEach(k=>$(s+"-in-"+k).addEventListener("input",ev=>{
-      const v=parseFloat(ev.target.value);
-      state[s][k]=isFinite(v)&&v>=0?v:null;
-      render(); queueSave();
-    }));
   });
-  $("edit-btn").addEventListener("click",()=>{
-    const e=$("edit"),open=e.hidden; e.hidden=!open; $("view").hidden=open;
-    $("edit-btn").textContent=open?"Done":"Edit holdings"; $("edit-btn").setAttribute("aria-expanded",String(open));
-  });
-}
-
-function fillInputs(){
-  SYMS.forEach(s=>FIELDS.forEach(k=>{
-    const el=$(s+"-in-"+k); if(document.activeElement!==el) el.value=ok(state[s][k])?state[s][k]:"";
-  }));
 }
 
 function render(){
@@ -149,7 +123,7 @@ function render(){
     paint($(s+"-day"),signed(r.day),r.day,"main");
     paint($(s+"-open"),signed(r.open),r.open,"main");
     paint($(s+"-openpct"),pct(r.openPct),r.open,"sub");
-    $(s+"-pos").textContent=ok(p.sh)&&ok(p.avg)?p.sh.toLocaleString("en-US")+" @ "+money(p.avg):"No shares yet";
+    $(s+"-pos").textContent=ok(p.sh)&&ok(p.avg)?p.sh.toLocaleString("en-US")+" @ "+money(p.avg):"";
     if(ok(r.mv)){mv+=r.mv;anyMv=true;}
     if(ok(r.open)){open+=r.open;cost+=r.cost;anyOpen=true;}
     if(ok(r.day)){day+=r.day;prevMv+=r.prevMv;anyDay=true;}
@@ -159,18 +133,8 @@ function render(){
   paint($("t-day"),anyDay?signed(day)+(prevMv>0?"  "+pct(day/prevMv):""):"—",anyDay?day:NaN,"v");
 }
 
-function adopt(d){
-  if(!d||typeof d!=="object") return;
-  SYMS.forEach(s=>{ const src=d[s]; if(src&&typeof src==="object") FIELDS.forEach(k=>{ const v=Number(src[k]); state[s][k]=src[k]!==null&&src[k]!==undefined&&isFinite(v)&&v>=0?v:null; }); });
-}
-function holdings(){const o={};SYMS.forEach(s=>o[s]={sh:state[s].sh,avg:state[s].avg});return o;}
-
-/* Saving: holdings stay in this browser only. */
-function queueSave(){try{localStorage.setItem(LS_KEY,JSON.stringify(holdings()));}catch(e){}}
-
 build();
-try{adopt(JSON.parse(localStorage.getItem(LS_KEY)||"null"));}catch(e){}
-fillInputs(); render();
+render();
 
 const PRICES_URL="https://raw.githubusercontent.com/ywdivergent-gif/portfolio-tracker/data/prices.json";
 const chip=$("feed-chip"),btn=$("refresh-btn");
