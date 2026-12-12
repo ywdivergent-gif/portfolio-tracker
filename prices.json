@@ -1,0 +1,34 @@
+{
+ "updatedAt": "2026-12-12T06:22:16.749Z",
+ "source": "CNBC",
+ "QQQ": {
+  "last": 632.6,
+  "prev": 672.16,
+  "asOf": "2026-12-11",
+  "closed": true
+ },
+ "ANT": {
+  "last": 116.2,
+  "prev": 121.04,
+  "asOf": "2026-12-11",
+  "closed": true
+ },
+ "NVDA": {
+  "last": 125.57,
+  "prev": 150.57,
+  "asOf": "2026-12-11",
+  "closed": true
+ },
+ "META": {
+  "last": 649.34,
+  "prev": 627.51,
+  "asOf": "2026-12-11",
+  "closed": true
+ },
+ "GOOGL": {
+  "last": 271.98,
+  "prev": 291.71,
+  "asOf": "2026-12-11",
+  "closed": true
+ }
+}
